@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # Build and package KAWAI連連看2 — Unofficial Remastered (llk2-launcher + llk2-qt)
-# into a standalone x86_64 Linux AppImage.
+# into a standalone Linux AppImage (x86_64 or aarch64, detected from host arch).
 #
 # Usage:
 #   build_appimage.sh <llk2_re_src_dir> <out_dir> [release_version]
@@ -10,6 +10,16 @@ set -euo pipefail
 SRC_DIR="$(readlink -f "${1:?Usage: build_appimage.sh <llk2_re_src_dir> <out_dir> [release_version]}")"
 OUT_DIR="$(mkdir -p "${2:?Missing out_dir}" && readlink -f "$2")"
 RELEASE_VERSION="${3:-dev}"
+
+HOST_ARCH="${ARCH:-$(uname -m)}"
+case "$HOST_ARCH" in
+    x86_64|aarch64) ;;
+    arm64) HOST_ARCH="aarch64" ;;
+    *)
+        echo "ERROR: Unsupported Linux architecture: $HOST_ARCH (expected x86_64 or aarch64)" >&2
+        exit 1
+        ;;
+esac
 
 SCRIPT_DIR="$(dirname "$(readlink -f "$0")")"
 WORK_DIR="${WORK_DIR:-$(mktemp -d)}"
@@ -19,7 +29,7 @@ TOOLS_CACHE="${LINUXDEPLOY_CACHE:-$WORK_DIR/tools}"
 
 mkdir -p "$BUILD_DIR" "$APPDIR" "$TOOLS_CACHE" "$OUT_DIR"
 
-echo "=== [1/5] Configuring & building llk2-qt + llk2-launcher (Release) ==="
+echo "=== [1/5] Configuring & building llk2-qt + llk2-launcher ($HOST_ARCH, Release) ==="
 cmake -S "$SRC_DIR" -B "$BUILD_DIR" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release \
     -DLLK2_UI_QT=ON \
@@ -83,16 +93,16 @@ for lic in "$SRC_DIR/subprojects/GeneralUser-GS/documentation/LICENSE.txt" \
     fi
 done
 
-echo "=== [4/5] Deploying Qt 6 & libraries with linuxdeploy ==="
-LINUXDEPLOY="$TOOLS_CACHE/linuxdeploy-x86_64.AppImage"
-LINUXDEPLOY_QT="$TOOLS_CACHE/linuxdeploy-plugin-qt-x86_64.AppImage"
+echo "=== [4/5] Deploying Qt 6 & libraries with linuxdeploy ($HOST_ARCH) ==="
+LINUXDEPLOY="$TOOLS_CACHE/linuxdeploy-${HOST_ARCH}.AppImage"
+LINUXDEPLOY_QT="$TOOLS_CACHE/linuxdeploy-plugin-qt-${HOST_ARCH}.AppImage"
 
 if [ ! -x "$LINUXDEPLOY" ]; then
-    curl -fsSL "https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage" -o "$LINUXDEPLOY"
+    curl -fsSL "https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-${HOST_ARCH}.AppImage" -o "$LINUXDEPLOY"
     chmod +x "$LINUXDEPLOY"
 fi
 if [ ! -x "$LINUXDEPLOY_QT" ]; then
-    curl -fsSL "https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-x86_64.AppImage" -o "$LINUXDEPLOY_QT"
+    curl -fsSL "https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-${HOST_ARCH}.AppImage" -o "$LINUXDEPLOY_QT"
     chmod +x "$LINUXDEPLOY_QT"
 fi
 
@@ -119,11 +129,11 @@ if [ -n "$QT_PLUGINS_DIR" ] && [ -d "$QT_PLUGINS_DIR/platforms" ]; then
 fi
 echo "Extra Qt platform plugins: ${EXTRA_PLATFORMS:-<default>}"
 
-OUT_FILENAME="KAWAI-LLK2-Remastered-${RELEASE_VERSION}-x86_64.AppImage"
+OUT_FILENAME="KAWAI-LLK2-Remastered-${RELEASE_VERSION}-${HOST_ARCH}.AppImage"
 OUT_APPIMAGE="$OUT_DIR/$OUT_FILENAME"
 export APPIMAGE_EXTRACT_AND_RUN=1
 export NO_STRIP=1
-export ARCH=x86_64
+export ARCH="$HOST_ARCH"
 export LDAI_OUTPUT="$OUT_APPIMAGE"
 export EXTRA_PLATFORM_PLUGINS="$EXTRA_PLATFORMS"
 export EXTRA_QT_PLUGINS="imageformats;iconengines;wayland-decoration-client;wayland-graphics-integration-client;wayland-shell-integration"

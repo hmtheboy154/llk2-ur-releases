@@ -11,7 +11,9 @@ Official releases ship **`llk2-launcher`** (Qt 6 Launcher & Mod Pack Studio) and
 | Platform | Package | Entrypoint | Default User Data Dir |
 |---|---|---|---|
 | **Linux (`x86_64`)** | `KAWAI-LLK2-Remastered-<ver>-x86_64.AppImage` | `llk2-launcher` *(pass `--qt` for `llk2-qt`)* | `~/.local/share/llk2` (`$XDG_DATA_HOME/llk2`) |
-| **Windows (`x64`)** | `KAWAI-LLK2-Remastered-<ver>-windows-x64.zip` | `llk2-launcher.exe` *(self-contained DLLs + embeddable Python 3)* | `%APPDATA%\llk2` |
+| **Linux (`aarch64` / ARM64)** | `KAWAI-LLK2-Remastered-<ver>-aarch64.AppImage` | `llk2-launcher` *(pass `--qt` for `llk2-qt`)* | `~/.local/share/llk2` (`$XDG_DATA_HOME/llk2`) |
+| **Windows 10/11 (`x64`)** | `KAWAI-LLK2-Remastered-<ver>-windows-x64.zip` | `llk2-launcher.exe` *(self-contained DLLs + embeddable Python 3)* | `%APPDATA%\llk2` |
+| **Windows 10/11 (`arm64`)** | `KAWAI-LLK2-Remastered-<ver>-windows-arm64.zip` | `llk2-launcher.exe` *(self-contained DLLs + embeddable Python 3)* | `%APPDATA%\llk2` |
 
 > [!NOTE]
 > **Upgrading without losing data:** Neither package includes `portable.txt` by default, so your extracted `assets/`, `mods/`, `config.json`, and `scores.json` stay safely in your user data folder when replacing the AppImage or zip with a newer version.
@@ -50,7 +52,7 @@ Go to **Actions → Build & Publish Release → Run workflow**:
   ```bash
   ./packaging/linux/build_appimage.sh /path/to/llk2-re ./dist v1.0.0
   ```
-- **Windows x64 Zip (inside MSYS2 UCRT64 shell):**
+- **Windows 64-bit Zip (inside MSYS2 `UCRT64` for `x64`, or `CLANGARM64` for `arm64`):**
   ```bash
   ./packaging/windows/build_windows_zip.sh /path/to/llk2-re ./dist v1.0.0
   ```

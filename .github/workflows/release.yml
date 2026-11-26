@@ -91,9 +91,17 @@ jobs:
           echo "Building version=$VERSION from hmtheboy154/llk2-re@${RESOLVED_SHA} (release=$SHOULD_RELEASE, prerelease=$PRERELEASE)"
 
   build-linux:
-    name: Linux AppImage (x86_64)
+    name: Linux AppImage (${{ matrix.arch }})
     needs: prepare
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     container:
       image: ubuntu:22.04
     env:
@@ -141,10 +149,10 @@ jobs:
             subprojects/dr_libs \
             subprojects/GeneralUser-GS
 
-      - name: Build & smoke-test Linux AppImage
+      - name: Build & smoke-test Linux AppImage (${{ matrix.arch }})
         run: |
           chmod +x packaging/linux/build_appimage.sh packaging/linux/AppRun
-          ./packaging/linux/build_appimage.sh \
+          ARCH="${{ matrix.arch }}" ./packaging/linux/build_appimage.sh \
             "$PWD/source" \
             "$PWD/dist" \
             "${{ needs.prepare.outputs.version }}"
@@ -152,14 +160,28 @@ jobs:
       - name: Upload Linux AppImage artifact
         uses: actions/upload-artifact@v4
         with:
-          name: llk2-linux-appimage
+          name: llk2-linux-${{ matrix.arch }}
           path: dist/*.AppImage
           if-no-files-found: error
 
   build-windows:
-    name: Windows Portable Zip (x64)
+    name: Windows Portable Zip (${{ matrix.arch }})
     needs: prepare
-    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: windows-latest
+            msystem: UCRT64
+            pkg_prefix: mingw-w64-ucrt-x86_64
+            compiler_pkg: mingw-w64-ucrt-x86_64-gcc
+          - arch: arm64
+            runner: windows-11-arm
+            msystem: CLANGARM64
+            pkg_prefix: mingw-w64-clang-aarch64
+            compiler_pkg: mingw-w64-clang-aarch64-toolchain
+    runs-on: ${{ matrix.runner }}
     defaults:
       run:
         shell: msys2 {0}
@@ -167,23 +189,24 @@ jobs:
       - name: Checkout release repo
         uses: actions/checkout@v4
 
-      - name: Setup MSYS2 UCRT64 toolchain
+      - name: Setup MSYS2 ${{ matrix.msystem }} toolchain
         uses: msys2/setup-msys2@v2
         with:
-          msystem: UCRT64
+          msystem: ${{ matrix.msystem }}
           update: true
           install: >-
             git
             curl
             unzip
             zip
-            mingw-w64-ucrt-x86_64-gcc
-            mingw-w64-ucrt-x86_64-cmake
-            mingw-w64-ucrt-x86_64-ninja
-            mingw-w64-ucrt-x86_64-pkgconf
-            mingw-w64-ucrt-x86_64-sdl3
-            mingw-w64-ucrt-x86_64-qt6-base
-            mingw-w64-ucrt-x86_64-python
+            ${{ matrix.compiler_pkg }}
+            ${{ matrix.pkg_prefix }}-cmake
+            ${{ matrix.pkg_prefix }}-ninja
+            ${{ matrix.pkg_prefix }}-pkgconf
+            ${{ matrix.pkg_prefix }}-sdl3
+            ${{ matrix.pkg_prefix }}-qt6-base
+            ${{ matrix.pkg_prefix }}-python
+            ${{ matrix.pkg_prefix }}-ntldd
 
       - name: Clone hmtheboy154/llk2-re (Qt6 + Launcher submodules only)
         run: |
@@ -198,7 +221,7 @@ jobs:
             subprojects/dr_libs \
             subprojects/GeneralUser-GS
 
-      - name: Build & smoke-test Windows x64 zip
+      - name: Build & smoke-test Windows ${{ matrix.arch }} zip
         run: |
           chmod +x packaging/windows/build_windows_zip.sh
           ./packaging/windows/build_windows_zip.sh \
@@ -209,7 +232,7 @@ jobs:
       - name: Upload Windows zip artifact
         uses: actions/upload-artifact@v4
         with:
-          name: llk2-windows-zip
+          name: llk2-windows-${{ matrix.arch }}
           path: dist/*.zip
           if-no-files-found: error
 
@@ -264,8 +287,10 @@ jobs:
           PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
         run: |
           set -euo pipefail
-          APPIMAGE_FILE="$(basename dist/*.AppImage)"
-          WINZIP_FILE="$(basename dist/*.zip)"
+          APPIMAGE_X64="KAWAI-LLK2-Remastered-${TAG}-x86_64.AppImage"
+          APPIMAGE_ARM64="KAWAI-LLK2-Remastered-${TAG}-aarch64.AppImage"
+          WINZIP_X64="KAWAI-LLK2-Remastered-${TAG}-windows-x64.zip"
+          WINZIP_ARM64="KAWAI-LLK2-Remastered-${TAG}-windows-arm64.zip"
           SUMS_BLOCK="$(cat dist/SHA256SUMS.txt)"
 
           cat > release_notes.md <<EOF
@@ -279,12 +304,16 @@ jobs:
 
           ### Downloads
 
-          - **Linux (\`x86_64\` AppImage):** \`${APPIMAGE_FILE}\`
-            - Mark executable and run: \`chmod +x ${APPIMAGE_FILE} && ./${APPIMAGE_FILE}\`
+          - **Linux AppImage (glibc 2.35+):**
+            - \`x86_64\`: \`${APPIMAGE_X64}\`
+            - \`aarch64\` (ARM64): \`${APPIMAGE_ARM64}\`
+            - Mark executable and run: \`chmod +x KAWAI-LLK2-Remastered-*.AppImage && ./KAWAI-LLK2-Remastered-*.AppImage\`
             - Launches **\`llk2-launcher\`** by default (pass \`--qt\` to launch \`llk2-qt\` directly).
             - Stores data in \`~/.local/share/llk2\` (or create an empty \`portable.txt\` beside the AppImage for Portable Mode).
-          - **Windows (\`x64\` Standalone Zip):** \`${WINZIP_FILE}\`
-            - Unzip anywhere and run **\`llk2-launcher.exe\`** (all Qt 6, SDL3, UCRT64 DLLs, and embeddable Python 3 are bundled).
+          - **Windows 10/11 Standalone Zip:**
+            - \`x64\`: \`${WINZIP_X64}\`
+            - \`arm64\` (Windows on ARM): \`${WINZIP_ARM64}\`
+            - Unzip anywhere and run **\`llk2-launcher.exe\`** (all Qt 6, SDL3, runtime DLLs, and embeddable Python 3 are bundled).
             - Stores data in \`%APPDATA%\\llk2\` so upgrading to a newer zip preserves your assets, mods, settings, and high scores *(create an empty \`portable.txt\` beside the \`.exe\` for USB Portable Mode)*.
             - **Windows SmartScreen note:** These binaries are unsigned open-source CI builds. On first run, click **More info → Run anyway** (you can verify integrity via \`SHA256SUMS.txt\` and GitHub Build Provenance Attestations).
 
