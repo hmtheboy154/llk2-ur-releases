@@ -206,7 +206,6 @@ jobs:
             ${{ matrix.pkg_prefix }}-sdl3
             ${{ matrix.pkg_prefix }}-qt6-base
             ${{ matrix.pkg_prefix }}-python
-            ${{ matrix.pkg_prefix }}-ntldd
 
       - name: Clone hmtheboy154/llk2-re (Qt6 + Launcher submodules only)
         run: |

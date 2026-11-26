@@ -193,15 +193,51 @@ env -i \
 
 echo "[PASS] llk2-launcher.exe (${WIN_ARCH}) --smoke-test verified under clean PATH"
 
-# Verify zero unresolved DLL references from $MINGW_PREFIX/bin
-if command -v ntldd >/dev/null 2>&1; then
-    MISSING_DLLS="$(ntldd -R "$STAGE_DIR/llk2-launcher.exe" "$STAGE_DIR/llk2-qt.exe" | grep -i "not found" || true)"
-    if [ -n "$MISSING_DLLS" ]; then
-        echo "ERROR: Missing DLL dependencies detected by ntldd:" >&2
-        echo "$MISSING_DLLS" >&2
-        exit 1
-    fi
+# Also prove the Windows loader loads every DLL of llk2-qt.exe under clean PATH
+# (without copyrighted assets, llk2-qt --smoke-test enters main() and exits 1 with
+# "[llk2-qt] Failed to load assets:", whereas a missing DLL fails before main() with 127/53).
+set +e
+QT_OUT="$(env -i \
+    SYSTEMROOT="${SYSTEMROOT:-C:\\Windows}" \
+    WINDIR="${WINDIR:-C:\\Windows}" \
+    TEMP="${TEMP:-C:\\Windows\\Temp}" \
+    TMP="${TMP:-C:\\Windows\\Temp}" \
+    APPDATA="$SMOKE_WIN" \
+    USERPROFILE="$SMOKE_WIN" \
+    QT_QPA_PLATFORM="offscreen" \
+    SDL_AUDIODRIVER="dummy" \
+    PATH="/c/Windows/System32:/c/Windows" \
+    "$STAGE_DIR/llk2-qt.exe" --data-dir "$SMOKE_WIN" --smoke-test 2>&1)"
+QT_RC=$?
+set -e
+if [ "$QT_RC" -eq 0 ] || echo "$QT_OUT" | grep -q "Failed to load assets"; then
+    echo "[PASS] llk2-qt.exe (${WIN_ARCH}) DLL loader verified under clean PATH (rc=$QT_RC)"
+else
+    echo "ERROR: llk2-qt.exe failed unexpectedly under clean PATH (rc=$QT_RC): $QT_OUT" >&2
+    exit 1
 fi
+
+# Double-check zero MSYS2 runtime DLLs remain uncopied in $STAGE_DIR
+python3 - "$STAGE_DIR" "${MINGW_PREFIX}/bin" "$OBJDUMP_BIN" <<'PYEOF'
+import os, re, subprocess, sys
+stage_dir, mingw_bin, objdump_bin = sys.argv[1], sys.argv[2], sys.argv[3]
+dll_re = re.compile(r"DLL Name:\s*(\S+)", re.IGNORECASE)
+mingw_dlls = {fn.lower() for fn in os.listdir(mingw_bin) if fn.lower().endswith(".dll")}
+staged_dlls = {fn.lower() for fn in os.listdir(stage_dir) if fn.lower().endswith(".dll")}
+missing = set()
+for root, _, files in os.walk(stage_dir):
+    for fn in files:
+        if fn.lower().endswith((".exe", ".dll")):
+            out = subprocess.check_output([objdump_bin, "-p", os.path.join(root, fn)], text=True, errors="replace")
+            for dll in dll_re.findall(out):
+                k = dll.lower()
+                if k in mingw_dlls and k not in staged_dlls:
+                    missing.add(dll)
+if missing:
+    print("ERROR: Missing MSYS2 runtime DLL(s):", sorted(missing), file=sys.stderr)
+    sys.exit(1)
+print("[PASS] Verified 0 missing MSYS2 runtime DLLs across all staged binaries")
+PYEOF
 rm -rf "$SMOKE_DIR"
 
 ZIP_PATH="$OUT_DIR/${BUNDLE_NAME}.zip"
