@@ -1,0 +1,324 @@
+name: Build & Publish Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to create/publish (e.g. v1.0.0; leave empty for dry-run CI build)'
+        required: false
+        default: ''
+        type: string
+      source_ref:
+        description: 'Branch, tag, or commit SHA in hmtheboy154/llk2-re to build'
+        required: false
+        default: 'remastered'
+        type: string
+      prerelease:
+        description: 'Mark GitHub Release as pre-release'
+        required: false
+        default: false
+        type: boolean
+      publish_release:
+        description: 'Create git tag and publish GitHub Release after builds pass'
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+concurrency:
+  group: release-${{ github.ref }}-${{ inputs.tag || 'manual' }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Resolve Release Metadata
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      tag: ${{ steps.meta.outputs.tag }}
+      source_ref: ${{ steps.meta.outputs.source_ref }}
+      source_sha: ${{ steps.meta.outputs.source_sha }}
+      source_short_sha: ${{ steps.meta.outputs.source_short_sha }}
+      should_release: ${{ steps.meta.outputs.should_release }}
+      prerelease: ${{ steps.meta.outputs.prerelease }}
+    steps:
+      - name: Determine tag, source commit, and release mode
+        id: meta
+        shell: bash
+        run: |
+          set -euo pipefail
+          SOURCE_REF="${{ inputs.source_ref || 'remastered' }}"
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            TAG="${GITHUB_REF_NAME}"
+            SHOULD_RELEASE="true"
+            PRERELEASE="false"
+            if [[ "$TAG" == *-* ]]; then
+              PRERELEASE="true"
+            fi
+          else
+            TAG="${{ inputs.tag }}"
+            SHOULD_RELEASE="${{ inputs.publish_release }}"
+            PRERELEASE="${{ inputs.prerelease }}"
+            if [[ -z "$TAG" ]]; then
+              SHOULD_RELEASE="false"
+            fi
+          fi
+
+          RESOLVED_SHA="$(git ls-remote https://github.com/hmtheboy154/llk2-re.git "$SOURCE_REF" | awk 'NR==1 {print $1}')"
+          if [[ -z "$RESOLVED_SHA" ]]; then
+            # Allow passing a raw full commit SHA directly
+            RESOLVED_SHA="$SOURCE_REF"
+          fi
+          SHORT_SHA="${RESOLVED_SHA:0:7}"
+
+          VERSION="${TAG:-dev-${SHORT_SHA}}"
+
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "source_ref=$SOURCE_REF" >> "$GITHUB_OUTPUT"
+          echo "source_sha=$RESOLVED_SHA" >> "$GITHUB_OUTPUT"
+          echo "source_short_sha=$SHORT_SHA" >> "$GITHUB_OUTPUT"
+          echo "should_release=$SHOULD_RELEASE" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$PRERELEASE" >> "$GITHUB_OUTPUT"
+
+          echo "Building version=$VERSION from hmtheboy154/llk2-re@${RESOLVED_SHA} (release=$SHOULD_RELEASE, prerelease=$PRERELEASE)"
+
+  build-linux:
+    name: Linux AppImage (x86_64)
+    needs: prepare
+    runs-on: ubuntu-24.04
+    container:
+      image: ubuntu:22.04
+    env:
+      DEBIAN_FRONTEND: noninteractive
+      APPIMAGE_EXTRACT_AND_RUN: '1'
+    steps:
+      - name: Checkout release repo
+        uses: actions/checkout@v4
+
+      - name: Install build & Qt 6 dependencies (Ubuntu 22.04 / glibc 2.35)
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            ca-certificates \
+            curl \
+            git \
+            file \
+            python3 \
+            desktop-file-utils \
+            build-essential \
+            cmake \
+            ninja-build \
+            pkg-config \
+            qt6-base-dev \
+            qt6-base-dev-tools \
+            qmake6 \
+            qt6-wayland \
+            qt6-image-formats-plugins \
+            libqt6svg6 \
+            libsdl2-dev \
+            libasound2-dev \
+            libgl1-mesa-dev \
+            libxkbcommon-dev
+
+      - name: Clone hmtheboy154/llk2-re (Qt6 + Launcher submodules only)
+        run: |
+          git clone --depth 1 --branch "${{ needs.prepare.outputs.source_ref }}" \
+            https://github.com/hmtheboy154/llk2-re.git source || {
+              git clone https://github.com/hmtheboy154/llk2-re.git source
+              git -C source checkout "${{ needs.prepare.outputs.source_sha }}"
+            }
+          git -C source submodule update --init --depth 1 \
+            subprojects/TinySoundFont \
+            subprojects/stb \
+            subprojects/dr_libs \
+            subprojects/GeneralUser-GS
+
+      - name: Build & smoke-test Linux AppImage
+        run: |
+          chmod +x packaging/linux/build_appimage.sh packaging/linux/AppRun
+          ./packaging/linux/build_appimage.sh \
+            "$PWD/source" \
+            "$PWD/dist" \
+            "${{ needs.prepare.outputs.version }}"
+
+      - name: Upload Linux AppImage artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: llk2-linux-appimage
+          path: dist/*.AppImage
+          if-no-files-found: error
+
+  build-windows:
+    name: Windows Portable Zip (x64)
+    needs: prepare
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - name: Checkout release repo
+        uses: actions/checkout@v4
+
+      - name: Setup MSYS2 UCRT64 toolchain
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            git
+            curl
+            unzip
+            zip
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-sdl3
+            mingw-w64-ucrt-x86_64-qt6-base
+            mingw-w64-ucrt-x86_64-python
+
+      - name: Clone hmtheboy154/llk2-re (Qt6 + Launcher submodules only)
+        run: |
+          git clone --depth 1 --branch "${{ needs.prepare.outputs.source_ref }}" \
+            https://github.com/hmtheboy154/llk2-re.git source || {
+              git clone https://github.com/hmtheboy154/llk2-re.git source
+              git -C source checkout "${{ needs.prepare.outputs.source_sha }}"
+            }
+          git -C source submodule update --init --depth 1 \
+            subprojects/TinySoundFont \
+            subprojects/stb \
+            subprojects/dr_libs \
+            subprojects/GeneralUser-GS
+
+      - name: Build & smoke-test Windows x64 zip
+        run: |
+          chmod +x packaging/windows/build_windows_zip.sh
+          ./packaging/windows/build_windows_zip.sh \
+            "$PWD/source" \
+            "$PWD/dist" \
+            "${{ needs.prepare.outputs.version }}"
+
+      - name: Upload Windows zip artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: llk2-windows-zip
+          path: dist/*.zip
+          if-no-files-found: error
+
+  release:
+    name: Tag & Publish GitHub Release
+    needs: [prepare, build-linux, build-windows]
+    if: needs.prepare.outputs.should_release == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout release repo
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS.txt
+        working-directory: dist
+        run: |
+          sha256sum *.AppImage *.zip > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            dist/*.AppImage
+            dist/*.zip
+
+      - name: Ensure git tag exists
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          set -euo pipefail
+          if ! git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git tag -a "$TAG" -m "Release $TAG (llk2-re@${{ needs.prepare.outputs.source_short_sha }})"
+            git push origin "refs/tags/${TAG}"
+          fi
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          SOURCE_SHA: ${{ needs.prepare.outputs.source_sha }}
+          SOURCE_SHORT: ${{ needs.prepare.outputs.source_short_sha }}
+          PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
+        run: |
+          set -euo pipefail
+          APPIMAGE_FILE="$(basename dist/*.AppImage)"
+          WINZIP_FILE="$(basename dist/*.zip)"
+          SUMS_BLOCK="$(cat dist/SHA256SUMS.txt)"
+
+          cat > release_notes.md <<EOF
+          ## KAWAI連連看2 — Unofficial Remastered (${TAG})
+
+          Built from [\`hmtheboy154/llk2-re@${SOURCE_SHORT}\`](https://github.com/hmtheboy154/llk2-re/commit/${SOURCE_SHA}) (\`remastered\` branch).
+
+          Each package ships **\`llk2-launcher\`** (Launcher & Mod Pack Studio) and **\`llk2-qt\`** (primary Qt 6 desktop frontend), bundled with \`GeneralUser-GS.sf2\` and asset extraction tools. *(No copyrighted game assets are included — see setup below.)*
+
+          ---
+
+          ### Downloads
+
+          - **Linux (\`x86_64\` AppImage):** \`${APPIMAGE_FILE}\`
+            - Mark executable and run: \`chmod +x ${APPIMAGE_FILE} && ./${APPIMAGE_FILE}\`
+            - Launches **\`llk2-launcher\`** by default (pass \`--qt\` to launch \`llk2-qt\` directly).
+            - Stores data in \`~/.local/share/llk2\` (or create an empty \`portable.txt\` beside the AppImage for Portable Mode).
+          - **Windows (\`x64\` Standalone Zip):** \`${WINZIP_FILE}\`
+            - Unzip anywhere and run **\`llk2-launcher.exe\`** (all Qt 6, SDL3, UCRT64 DLLs, and embeddable Python 3 are bundled).
+            - Stores data in \`%APPDATA%\\llk2\` so upgrading to a newer zip preserves your assets, mods, settings, and high scores *(create an empty \`portable.txt\` beside the \`.exe\` for USB Portable Mode)*.
+            - **Windows SmartScreen note:** These binaries are unsigned open-source CI builds. On first run, click **More info → Run anyway** (you can verify integrity via \`SHA256SUMS.txt\` and GitHub Build Provenance Attestations).
+
+          ---
+
+          ### First-Time Asset Setup
+
+          No original copyrighted game assets are redistributed here. To play:
+          1. Open **\`llk2-launcher\`** → **Assets & Mods**.
+          2. Drag and drop your own copy of the original \`D4s.exe\` (\`v1.02\`) or \`lianliankan2.ExE\` (\`v1.00-cn\`) — or a \`.zip\` archive containing it — and click **Extract**.
+          3. Switch back to the **Play** tab and click **Launch Game**.
+
+          See [\`docs/ASSETS.md\`](https://github.com/hmtheboy154/llk2-re/blob/remastered/docs/ASSETS.md) for SHA-256 verification hashes, optional lossless OST audio, custom SoundFonts, and Mod Packs.
+
+          ---
+
+          ### Checksums (\`SHA256SUMS.txt\`)
+
+          \`\`\`text
+          ${SUMS_BLOCK}
+          \`\`\`
+          EOF
+
+          EXTRA_FLAGS=()
+          if [[ "$PRERELEASE" == "true" ]]; then
+            EXTRA_FLAGS+=(--prerelease)
+          fi
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/*.AppImage dist/*.zip dist/SHA256SUMS.txt --clobber
+            gh release edit "$TAG" --title "KAWAI連連看2 Remastered ${TAG}" --notes-file release_notes.md ${EXTRA_FLAGS[@]+"${EXTRA_FLAGS[@]}"}
+          else
+            gh release create "$TAG" dist/*.AppImage dist/*.zip dist/SHA256SUMS.txt \
+              --title "KAWAI連連看2 Remastered ${TAG}" \
+              --notes-file release_notes.md \
+              ${EXTRA_FLAGS[@]+"${EXTRA_FLAGS[@]}"}
+          fi

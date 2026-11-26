@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=KAWAI連連看2 Remastered
+GenericName=Tile-Matching Puzzle Game
+Comment=Unofficial cross-platform C++20/Qt6 remaster and launcher for KAWAI連連看2
+Exec=llk2-launcher
+Icon=llk2-launcher
+Terminal=false
+Categories=Game;LogicGame;
+StartupNotify=true
+StartupWMClass=llk2-launcher

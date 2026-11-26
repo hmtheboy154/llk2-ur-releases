@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+HERE="$(dirname "$(readlink -f "$0")")"
+export APPDIR="$HERE"
+
+# Save original host LD_LIBRARY_PATH so llk2-launcher can invoke host python3
+# with host libraries when extracting user-supplied D4s.exe / lianliankan2.ExE.
+if [ -z "${APPIMAGE_ORIG_LD_LIBRARY_PATH+x}" ]; then
+    export APPIMAGE_ORIG_LD_LIBRARY_PATH="${LD_LIBRARY_PATH:-}"
+fi
+
+export PATH="$HERE/usr/bin${PATH:+:$PATH}"
+export LD_LIBRARY_PATH="$HERE/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export QT_PLUGIN_PATH="$HERE/usr/plugins"
+export XDG_DATA_DIRS="$HERE/usr/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+
+# Default entrypoint is llk2-launcher.
+# Pass --qt or --game as the first argument to launch llk2-qt directly.
+if [ "${1:-}" = "--qt" ] || [ "${1:-}" = "--game" ]; then
+    shift
+    exec "$HERE/usr/bin/llk2-qt" "$@"
+fi
+
+exec "$HERE/usr/bin/llk2-launcher" "$@"

@@ -1,0 +1,8 @@
+dist/
+build/
+source/
+.cache/
+*.AppImage
+*.zip
+*.sha256
+SHA256SUMS.txt
