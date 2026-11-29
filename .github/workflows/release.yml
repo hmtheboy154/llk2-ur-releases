@@ -293,7 +293,7 @@ jobs:
           SUMS_BLOCK="$(cat dist/SHA256SUMS.txt)"
 
           cat > release_notes.md <<EOF
-          ## KAWAI連連看2 — Unofficial Remastered (${TAG})
+          ## KAWAI連連看2 — Unofficial Remaster (${TAG})
 
           Built from [\`hmtheboy154/llk2-re@${SOURCE_SHORT}\`](https://github.com/hmtheboy154/llk2-re/commit/${SOURCE_SHA}) (\`remastered\` branch).
 

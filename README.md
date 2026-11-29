@@ -1,4 +1,4 @@
-# KAWAI連連看2 — Unofficial Remastered (Releases & CI)
+# KAWAI連連看2 — Unofficial Remaster (Releases & CI)
 
 Automated release packaging repository for **[hmtheboy154/llk2-re](https://github.com/hmtheboy154/llk2-re)** (`remastered` branch).
 

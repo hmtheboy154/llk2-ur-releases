@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Build and package KAWAI連連看2 — Unofficial Remastered (llk2-launcher.exe + llk2-qt.exe)
+# Build and package KAWAI連連看2 — Unofficial Remaster (llk2-launcher.exe + llk2-qt.exe)
 # into a standalone Windows 64-bit .zip archive inside MSYS2:
 #   - UCRT64     -> Windows x64   (KAWAI-LLK2-Remastered-<ver>-windows-x64.zip)
 #   - CLANGARM64 -> Windows arm64 (KAWAI-LLK2-Remastered-<ver>-windows-arm64.zip)

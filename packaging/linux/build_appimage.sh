@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Build and package KAWAI連連看2 — Unofficial Remastered (llk2-launcher + llk2-qt)
+# Build and package KAWAI連連看2 — Unofficial Remaster (llk2-launcher + llk2-qt)
 # into a standalone Linux AppImage (x86_64 or aarch64, detected from host arch).
 #
 # Usage:
